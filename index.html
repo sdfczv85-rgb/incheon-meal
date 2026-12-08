@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>인천 학교 급식 알리미</title>
+  <style>
+    body { font-family: 'Malgun Gothic', sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; background: #f4f6f9; margin: 0; }
+    .card { background: white; padding: 28px; border-radius: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); width: 350px; text-align: center; }
+    .search-box { display: flex; gap: 6px; margin-bottom: 10px; }
+    input { flex: 1; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; }
+    .search-btn { padding: 10px 14px; background: #10b981; color: white; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; }
+    .search-btn:hover { background: #059669; }
+    .school-list { max-height: 140px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 15px; display: none; text-align: left; }
+    .school-item { padding: 8px 12px; font-size: 13px; cursor: pointer; border-bottom: 1px solid #f1f5f9; }
+    .school-item:hover { background: #eff6ff; color: #2563eb; font-weight: bold; }
+    .school-title { font-size: 20px; font-weight: bold; color: #1e293b; margin: 10px 0 5px; }
+    .date-box { font-size: 15px; font-weight: bold; color: #64748b; margin-bottom: 15px; }
+    .menu-box { background: #f8fafc; padding: 20px; border-radius: 12px; min-height: 150px; line-height: 1.8; font-size: 15px; color: #222; white-space: pre-line; }
+    .cal { margin-top: 10px; font-size: 13px; color: #666; }
+    .btn-group { margin-top: 18px; display: flex; justify-content: space-between; gap: 8px; }
+    .nav-btn { flex: 1; padding: 10px; border: none; border-radius: 8px; background: #4f46e5; color: white; font-weight: bold; cursor: pointer; }
+    .nav-btn:hover { background: #4338ca; }
+  </style>
+</head>
+<body>
+
+<div class="card">
+  <div class="search-box">
+    <input type="text" id="schoolInput" placeholder="인천 학교명 검색 (예: 만수북중)" onkeyup="if(event.key==='Enter') searchSchool()">
+    <button class="search-btn" onclick="searchSchool()">검색</button>
+  </div>
+  <div class="school-list" id="schoolList"></div>
+
+  <div class="school-title" id="schoolTitle">🍱 학교를 검색해 선택해 줘!</div>
+  <div class="date-box" id="dateDisplay">날짜 불러오는 중...</div>
+  <div class="menu-box" id="menuDisplay">위 검색창에 '조동초' 또는 '만수북중'을 검색해 봐!</div>
+  <div class="cal" id="calDisplay"></div>
+  
+  <div class="btn-group">
+    <button class="nav-btn" onclick="changeDate(-1)">◀ 어제</button>
+    <button class="nav-btn" onclick="resetToday()">오늘</button>
+    <button class="nav-btn" onclick="changeDate(1)">내일 ▶</button>
+  </div>
+</div>
+
+<script>
+  const API_KEY = "e45e304b8b5d4b67a5fc91b4b6e515fa";
+  const ATPT_OFCDC_SC_CODE = "E10";
+  const BASE_HOST = "https://" + "open.neis.go.kr";
+
+  let currentSchoolCode = "";
+  let currentSchoolName = "";
+  let currentDate = new Date();
+
+  async function searchSchool() {
+    const keyword = document.getElementById("schoolInput").value.trim();
+    const listBox = document.getElementById("schoolList");
+    
+    if (!keyword) {
+      alert("학교 이름을 입력해 줘!");
+      return;
+    }
+
+    listBox.style.display = "block";
+    listBox.innerHTML = "<div class='school-item'>검색 중... ⏳</div>";
+
+    const url = BASE_HOST + "/hub/schoolInfo?KEY=" + API_KEY + "&Type=json&ATPT_OFCDC_SC_CODE=" + ATPT_OFCDC_SC_CODE + "&SCHUL_NM=" + encodeURIComponent(keyword);
+
+    try {
+      const res = await fetch(url);
+      const data = await res.json();
+
+      if (!data.schoolInfo) {
+        const msg = data.RESULT ? data.RESULT.MESSAGE : "검색 결과가 없어 😢";
+        listBox.innerHTML = "<div class='school-item'>" + msg + "</div>";
+        return;
+      }
+
+      const schools = data.schoolInfo[1].row;
+      listBox.innerHTML = "";
+
+      schools.forEach(function(school) {
+        const div = document.createElement("div");
+        div.className = "school-item";
+        const gu = school.ORG_RDNMA ? school.ORG_RDNMA.split(" ")[1] : "인천";
+        div.innerText = school.SCHUL_NM + " (" + gu + ")";
+        
+        div.onclick = function() {
+          currentSchoolCode = school.SD_SCHUL_CODE;
+          currentSchoolName = school.SCHUL_NM;
+          document.getElementById("schoolTitle").innerText = "🍱 " + currentSchoolName;
+          listBox.style.display = "none";
+          loadMeal();
+        };
+        listBox.appendChild(div);
+      });
+    } catch (e) {
+      console.error(e);
+      listBox.innerHTML = "<div class='school-item'>통신 오류 발생 😢</div>";
+    }
+  }
+
+  function formatYMD(date) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return year + month + day;
+  }
+
+  function formatDisplayDate(date) {
+    const days = ["일", "월", "화", "수", "목", "금", "토"];
+    return date.getFullYear() + "년 " + (date.getMonth() + 1) + "월 " + date.getDate() + "일 (" + days[date.getDay()] + ")";
+  }
+
+  async function loadMeal() {
+    document.getElementById("dateDisplay").innerText = formatDisplayDate(currentDate);
+    if (!currentSchoolCode) return;
+
+    const ymd = formatYMD(currentDate);
+    document.getElementById("menuDisplay").innerText = "불러오는 중... ⏳";
+    document.getElementById("calDisplay").innerText = "";
+
+    const url = BASE_HOST + "/hub/mealServiceDietInfo?KEY=" + API_KEY + "&Type=json&ATPT_OFCDC_SC_CODE=" + ATPT_OFCDC_SC_CODE + "&SD_SCHUL_CODE=" + currentSchoolCode + "&MLSV_YMD=" + ymd;
+
+    try {
+      const res = await fetch(url);
+      const data = await res.json();
+
+      if (!data.mealServiceDietInfo) {
+        document.getElementById("menuDisplay").innerText = "급식이 없는 날이야! 😴\n(주말, 공휴일 또는 방학)";
+        return;
+      }
+
+      const mealRow = data.mealServiceDietInfo[1].row[0];
+      const menu = mealRow.DDISH_NM.replace(/<br\/>/g, "\n");
+      
+      document.getElementById("menuDisplay").innerText = menu;
+      document.getElementById("calDisplay").innerText = "🔥 열량: " + mealRow.CAL_INFO;
+    } catch (e) {
+      console.error(e);
+      document.getElementById("menuDisplay").innerText = "데이터 불러오기 오류 😢";
+    }
+  }
+
+  function changeDate(offset) {
+    currentDate.setDate(currentDate.getDate() + offset);
+    loadMeal();
+  }
+
+  function resetToday() {
+    currentDate = new Date();
+    loadMeal();
+  }
+
+  window.onload = async function() {
+    document.getElementById("dateDisplay").innerText = formatDisplayDate(currentDate);
+    document.getElementById("schoolInput").value = "인천조동초";
+    await searchSchool();
+    const firstItem = document.querySelector(".school-item");
+    if (firstItem && firstItem.onclick) firstItem.click();
+  };
+</script>
+
+</body>
+</html>
